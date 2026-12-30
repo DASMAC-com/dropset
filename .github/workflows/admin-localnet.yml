@@ -1,0 +1,104 @@
+---
+# The admin tool's tests against a real local validator, on Linux, where the
+# Agave version pinned here has a prebuilt release (docs/program-build.md, "The
+# toolchain"). They are `#[ignore]`d, so the Tests workflow never runs them.
+#
+# Not a required check: it starts only for a PR that touches the paths below,
+# and never in the merge queue (docs/conventions/ci-checks.md, "The rule for a
+# non-required check"). The paths are the inputs of the admin crate and of the
+# program build, save Cargo.lock and the root Makefile, which change often.
+concurrency:
+  # A newer PR-head run cancels the stale one; any other event takes a group
+  # of its own (docs/conventions/github-actions.md, "Required status checks").
+  cancel-in-progress: >-
+    ${{ github.event_name == 'pull_request' }}
+  group: >-
+    ${{ github.workflow }}-${{ github.event_name == 'pull_request'
+    && format('pr-{0}', github.event.pull_request.number)
+    || format('run-{0}', github.run_id) }}
+env:
+  # The Tests workflow's four toolchain pins, equal so this job restores its
+  # toolchain cache entry; the tools tests fail on a drift between the two.
+  ANCHOR_VERSION: '1.2.2'
+  PLATFORM_TOOLS_VERSION: 'v1.57'
+  SBF_VERSION: '4.6.0'
+  SOLANA_VERSION: 'v4.5.0'
+jobs:
+  admin-localnet:
+    name: 'Admin localnet tests'
+    permissions:
+      contents: 'read'
+    runs-on: 'ubuntu-latest'
+    steps:
+    - uses: >- # v6.1.0
+        actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+    # Compiler version from the workspace `rust-toolchain.toml`; see the note
+    # in lint.yml for the action choice and the neutralized defaults.
+    - uses: >- # v1.17.0
+        actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659
+      with:
+        cache: false
+        rustflags: ''
+    - uses: './.github/actions/install-toolchain'
+      with:
+        anchor-version: '${{ env.ANCHOR_VERSION }}'
+        platform-tools-version: '${{ env.PLATFORM_TOOLS_VERSION }}'
+        sbf-version: '${{ env.SBF_VERSION }}'
+        solana-version: '${{ env.SOLANA_VERSION }}'
+    # Restore-only; see test.yml's `test` job's rust-cache step.
+    - uses: >- # v2.9.3
+        Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      with:
+        save-if: false
+        shared-key: 'rust-test-${{ runner.os }}'
+    # One make call, so the program is built once. The rent test prints the
+    # validator's version, genesis rent and upgrade-path feature statuses.
+    # Each test starts a validator of its own, so two run at a time.
+    - env:
+        RUST_TEST_THREADS: '2'
+      name: 'Run the admin tests on a local validator'
+      run: 'make admin-rent-test admin-localnet-test'
+name: 'Admin localnet'
+'on':
+  pull_request:
+    paths:
+    - '.github/actions/install-toolchain/**'
+    - '.github/workflows/admin-localnet.yml'
+    - 'Anchor.toml'
+    - 'Cargo.toml'
+    - 'admin/**'
+    - 'keys/AAAA.json'
+    - 'programs/cpi-caller/**'
+    - 'programs/dropset/Cargo.toml'
+    - 'programs/dropset/build.rs'
+    - 'programs/dropset/program.mk'
+    - 'programs/dropset/release/sbf_build.py'
+    - 'programs/dropset/src/**'
+    - 'rust-toolchain.toml'
+    - 'sdk/interface/**'
+    - 'sdk/math-core/**'
+    - 'sdk/rs/**'
+    - 'util/**'
+  push:
+    branches:
+    - 'main'
+    paths:
+    - '.github/actions/install-toolchain/**'
+    - '.github/workflows/admin-localnet.yml'
+    - 'Anchor.toml'
+    - 'Cargo.toml'
+    - 'admin/**'
+    - 'keys/AAAA.json'
+    - 'programs/cpi-caller/**'
+    - 'programs/dropset/Cargo.toml'
+    - 'programs/dropset/build.rs'
+    - 'programs/dropset/program.mk'
+    - 'programs/dropset/release/sbf_build.py'
+    - 'programs/dropset/src/**'
+    - 'rust-toolchain.toml'
+    - 'sdk/interface/**'
+    - 'sdk/math-core/**'
+    - 'sdk/rs/**'
+    - 'util/**'
+  workflow_dispatch: null
+...

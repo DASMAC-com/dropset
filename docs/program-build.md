@@ -47,7 +47,10 @@ probe recipe that produced them, so nobody has to re-measure them.
 - **Agave 4.4 or later** for `solana-cli` and `solana-test-validator`
   (`make check-solana`; CI runs v4.5.0). Anza publishes v4.5.0 for Linux
   x86_64 only, so Apple-silicon macOS stays on 4.4.2, the latest stable
-  prebuilt there, until a stable macOS 4.5 build is published.
+  prebuilt there, until a stable macOS 4.5 build is published. Until then
+  the admin tool's validator tests, its rent test among them, run at 4.5
+  only in CI, on Linux (`.github/workflows/admin-localnet.yml`); a local
+  macOS run of the same make targets is a run at 4.4.2.
 - **The program builds for v3**, the CLI's default; no make target passes
   `--arch`. Loading that ELF needs the Agave 4.x runtime: Agave 3.1's sBPF v3
   (SIMD-0178, -0179, -0189) predates the SIMD-0377 encoding that

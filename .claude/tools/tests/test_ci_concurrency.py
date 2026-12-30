@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[3]
 WORKFLOWS = ROOT / ".github" / "workflows"
 # The five required-check workflows, which also run as merge-queue checks.
 GATE_WORKFLOWS = ("test", "lint", "sdk", "frontend", "semantic-pr")
-PR_WORKFLOWS = (*GATE_WORKFLOWS, "token-icon-audit")
+PR_WORKFLOWS = (*GATE_WORKFLOWS, "admin-localnet", "token-icon-audit")
 
 TOKEN = re.compile(
     r"\s*(?:(?P<str>'(?:[^']|'')*')|(?P<num>\d+)"

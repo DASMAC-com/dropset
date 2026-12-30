@@ -384,6 +384,16 @@ class CheckVersionsTest(unittest.TestCase):
     def test_real_tree_agrees(self):
         self.assertEqual(pck.check_versions(REPO), [])
 
+    def test_admin_localnet_pins_mirror_the_tests_workflow(self):
+        tests = (REPO / pck.WORKFLOW).read_text(encoding="utf-8")
+        path = REPO / ".github/workflows/admin-localnet.yml"
+        mirror = path.read_text(encoding="utf-8")
+        for name in pck.VERSION_ENV:
+            with self.subTest(name=name):
+                self.assertEqual(
+                    pck.workflow_env(mirror, name), pck.workflow_env(tests, name)
+                )
+
     def test_cli_exit_codes(self):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(pck.main(["check-versions", "--root", str(REPO)]), 0)
