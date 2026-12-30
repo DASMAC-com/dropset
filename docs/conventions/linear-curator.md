@@ -426,9 +426,10 @@ curator is its only writer and files none but the carry. Every verb is
    ask's summary line maps each label to its id), its own question when the
    checklist is full. Once a reply is recorded, `mark` then the ask run in the
    same turn, an operator-only ask included, and with both pools empty the ask
-   is the item alone. A tick means read and writes nothing: drop it before
-   `approve`, which refuses a discussion. On a tick with no new comment,
-   `unmark --ids <n>` clears the replies shown, never the mark.
+   is the item alone. A tick means read: the `review` after the ask names it
+   in `--read <n>`, which clears the replies that ask showed, never the mark,
+   so only a later reply brings the item back. Drop it before `approve`, which
+   refuses a discussion.
 1. **The close**, on the scheduler's `closed out, notes written` and before the
    rewrite: `close-discussion` per read discussion, its `--date` the
    bootstrap's, appends the last ledger lines, renames it

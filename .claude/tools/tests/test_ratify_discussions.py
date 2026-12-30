@@ -128,6 +128,10 @@ class _Base(unittest.TestCase):
         pairs = json.dumps([{"thread": cid, "reply": text}])
         return self._run(fake, ["resolve", "--pairs", pairs])
 
+    def _tick(self, fake, ident="ENG-9"):
+        argv = ["review", "--pool", "inbox", "--ids", ident, "--read", ident]
+        return self._run(fake, argv)
+
     def write_file(self, text):
         path = Path(tempfile.mkdtemp(dir=self.records)) / "ledger.md"
         path.write_text(text)
@@ -363,7 +367,8 @@ class FlaggedItemTests(_Base):
         )
         fake.issues[9]["projectMilestone"] = {"name": rs.CURATOR_MILESTONE}
         fake.writes.clear()
-        self._run(fake, ["unmark", "--ids", "ENG-9"])
+        self._run(fake, ["ask", "--pool", "inbox"])
+        self._tick(fake)
         self.assertFalse(self.stored().get("replies"))
         # The mark stays until the close, the sweep included.
         self.assertEqual(fake.writes, [])
@@ -528,10 +533,42 @@ class ReviewFixTests(_Base):
         self._reply(fake)
         self._run(fake, ["ask", "--pool", "inbox"])
         self._reply(fake, cid="t-10", body="And the indexer?", text="Looking.")
-        self._run(fake, ["unmark", "--ids", "ENG-9"])
+        self._tick(fake)
+        self._tick(fake)  # A re-run drops nothing the ask never showed.
         self.assertEqual(
             [r["on"] for r in self.stored()["replies"]], ["And the indexer?"]
         )
+
+    def test_a_ticked_item_returns_only_with_a_new_reply(self):
+        fake = FakeTalk([self.talk()])
+        self._reply(fake)
+        self._run(fake, ["ask", "--pool", "inbox"])
+        self._tick(fake)
+        with self.assertRaisesRegex(RatifyError, "nothing to ask"):
+            self._run(fake, ["ask", "--pool", "inbox"])
+        self._reply(fake, cid="t-10", body="And the indexer?", text="Looking.")
+        _, out = self._run(fake, ["ask", "--pool", "inbox"])
+        option = json.loads(out)["calls"][0]["questions"][0]["options"][0]
+        self.assertEqual(
+            option["description"], "ENG-9 · answered on “And the indexer?”: Looking."
+        )
+
+    def test_an_unticked_item_is_carried(self):
+        fake = FakeTalk([self.talk()])
+        self._reply(fake)
+        self._run(fake, ["ask", "--pool", "inbox"])
+        self._run(fake, ["review", "--pool", "inbox", "--ids", "ENG-9"])
+        _, out = self._run(fake, ["ask", "--pool", "inbox"])
+        self.assertIn("answered on “Why is the node held?”", out)
+
+    def test_read_refuses_what_is_no_open_discussion_among_the_ids(self):
+        fake = FakeTalk([_inbox(1), self.talk()])
+        self._reply(fake)
+        self._run(fake, ["ask", "--pool", "inbox"])
+        argv = ["review", "--pool", "inbox", "--ids", "ENG-1", "--read", "ENG-9"]
+        with self.assertRaisesRegex(RatifyError, "no open discussion"):
+            self._run(fake, argv)
+        self.assertTrue(self.stored()["replies"])
 
     def test_reply_leaves_the_thread_open_flags_it_and_never_replies_twice(self):
         fake = FakeTalk([self.talk()])
