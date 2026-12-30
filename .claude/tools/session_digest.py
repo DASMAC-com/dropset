@@ -1451,12 +1451,8 @@ def load_twin(path: Path) -> dict:
     readers use ``.get`` and already tolerate the absence."""
     twin = json.loads(path.read_text(encoding="utf-8"))
     twin.setdefault("knobs", {})
+    digest_tables.current_role_words(twin.get("sessions", []))
     for session in twin.get("sessions", []):
-        # A twin stored before the plan role was renamed. REMOVE-ALIAS(ENG-2989)
-        if session.get("role") == "architect":
-            session["role"] = "plan"
-        if "architect" in session:
-            session["plan"] = session.pop("architect")
         for key in SESSION_RECORD_FIELDS:
             session.setdefault(key, None)
     return twin

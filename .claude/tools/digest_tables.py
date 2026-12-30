@@ -381,6 +381,16 @@ def has_episodes(twin: dict) -> bool:
     return any(s.get("rebase_episodes") for s in twin.get("sessions", []))
 
 
+def current_role_words(sessions: list[dict]) -> None:
+    """Rewrite, in place, a stored session record from before the plan role was
+    renamed. REMOVE-ALIAS(ENG-2989)"""
+    for session in sessions:
+        if session.get("role") == "architect":
+            session["role"] = "plan"
+        if "architect" in session:
+            session["plan"] = session.pop("architect")
+
+
 def read_digests(directory: Path, date: str, days: int) -> list[dict]:
     """The usable stored digests dated within ``days`` days up to, not
     including, ``date``, oldest first, from the first one that holds episodes."""
@@ -402,6 +412,7 @@ def read_digests(directory: Path, date: str, days: int) -> list[dict]:
         ):
             continue
         raw.setdefault("date", day.isoformat())
+        current_role_words(sessions)
         if _usable(raw):
             found.append(raw)
     while found and not has_episodes(found[0]):

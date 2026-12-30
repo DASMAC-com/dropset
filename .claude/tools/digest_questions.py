@@ -553,8 +553,7 @@ def _suggest_with(a: Answer, current, suggested, caveat: str) -> Answer:
 def plan_rounds(ctx: Context) -> Answer:
     """Whether plan session rounds are sized well, from the cost per round and
     per tick. Four knobs bound a round and none is singled out, so it only
-    reports. The key and function keep the ``plan`` name, which the stored
-    twins carry."""
+    reports."""
     arch = db.plan_rows(ctx.sessions)
     a = Answer(
         "plan_rounds",

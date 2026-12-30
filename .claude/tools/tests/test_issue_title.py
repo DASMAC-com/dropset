@@ -12,6 +12,7 @@ from unittest import mock
 import fleet_cost
 import issue_title as it
 import mcp_server_set
+import session_dispatch
 
 
 class ParseTest(unittest.TestCase):
@@ -280,6 +281,11 @@ class TokenWords(unittest.TestCase):
                 self.assertIn(role, case.group(1).split("|"))
                 if role != "task":
                     self.assertIn(f"\n_dropset_{role}_start() {{", shell)
+
+    def test_the_dispatcher_classes_only_launch_verbs(self):
+        # A chore has no class of its own: it is read from its body.
+        classed = set(session_dispatch.ROLE_CLASS)
+        self.assertEqual(classed, set(it.TOKEN_VERBS) - {"operator", "chore"})
 
     def test_no_other_tool_hard_codes_a_token(self):
         words = "|".join(w for v in ("chore", "plan") for w in it.verb_words(v))

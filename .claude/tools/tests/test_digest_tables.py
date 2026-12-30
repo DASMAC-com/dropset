@@ -313,5 +313,15 @@ class ReadDigests(unittest.TestCase):
         )
 
 
+# REMOVE-ALIAS(ENG-2989)
+class StoredRoleWords(unittest.TestCase):
+    def test_a_record_stored_before_the_rename_reads_as_plan(self):
+        sessions = [{"role": "architect", "architect": {"tasks": 2}}, {"role": "task"}]
+        dt.current_role_words(sessions)
+        self.assertEqual(
+            sessions, [{"role": "plan", "plan": {"tasks": 2}}, {"role": "task"}]
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

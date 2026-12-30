@@ -4,7 +4,7 @@
 Pure functions over the session records the digests' JSON twins store
 (``session_digest.session_record``): the bootstrap by role and model, the
 bootstrap's contents by role, and the plan sessions by model (stored under the
-``plan`` key and role, which the open naming tasks rename). The tables
+``plan`` key and role). The tables
 print figures and suggest nothing; :mod:`digest_questions` reads the same
 figures. A session whose bootstrap never ended (all bootstrap, no edit, board
 write or question) joins the bootstrap table's left-out note, and a plan
