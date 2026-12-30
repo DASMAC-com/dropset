@@ -474,7 +474,7 @@ The reminders neither states:
    then `AskUserQuestion`) or a blocked precondition.
 
 1. **Claim the migration number now if the task adds one** under
-   `db-schema/migrations/`:
+   `db-schema/migrations/` or `node/migrations/`:
 
    ```sh
    python3 .claude/tools/migration_collisions.py --others-from-gh
@@ -482,8 +482,9 @@ The reminders neither states:
 
    At branch time the file doesn't exist, so the tool reports
    `status: "nothing_claimed"` and `clear: true` — a vacuous
-   all-clear. **Read `next_free_number`** (one past the highest in the
-   tree or any open PR, never a hole) and take it; re-run once the
+   all-clear. **Read your tree's `next_free_number`** under `trees`
+   (one past the highest in that tree or any open PR, never a hole)
+   and take it; re-run once the
    file is written so the compare actually runs. This is a branch-time
    step because the in-tree ascend guard first fires at rebase, and an
    applied migration is immutable — renumbering the wrong side against
